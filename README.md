@@ -1,5 +1,7 @@
 # Hyperliquid Historical Data CLI
 
+![Hyperliquid historical data CLI terminal demo](https://raw.githubusercontent.com/harbourlark/hyperliquid-historical-data/main/assets/demo.gif)
+
 Download Hyperliquid historical OHLCV candles, hourly funding rate history, public wallet trade fills, and live WebSocket candle streams to CSV, JSON, or JSONL in TypeScript. Built on [`@siebly/hyperliquid-api`](https://www.npmjs.com/package/@siebly/hyperliquid-api), the leading community maintained open-source SDK for Hyperliquid ([Hyperliquid TypeScript SDK docs](https://docs.siebly.com/hyperliquid/)).
 
 No API key or private key is required. Every command reads public Hyperliquid mainnet or testnet (`--testnet`) market and wallet data directly.
