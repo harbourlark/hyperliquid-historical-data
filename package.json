@@ -1,0 +1,54 @@
+{
+  "name": "hyperliquid-historical-data",
+  "version": "1.0.0",
+  "description": "TypeScript CLI and library for downloading Hyperliquid historical OHLCV candles, funding rate history, wallet trade fills, and live candle datasets to CSV or JSONL via @siebly/hyperliquid-api.",
+  "type": "module",
+  "bin": {
+    "hl-data": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "clean": "node scripts/clean.mjs",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run clean && tsc -p tsconfig.json && node --test \"dist/test/*.test.js\"",
+    "start": "node dist/cli.js",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "hyperliquid",
+    "hyperliquid-api",
+    "hyperliquid-sdk",
+    "historical-data",
+    "ohlcv",
+    "candles",
+    "funding-history",
+    "backtest",
+    "csv",
+    "websocket",
+    "typescript",
+    "cli",
+    "siebly"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@siebly/hyperliquid-api": "^1.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
