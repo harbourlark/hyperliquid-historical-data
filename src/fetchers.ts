@@ -13,6 +13,21 @@ export interface ClientOptions {
   testnet?: boolean;
 }
 
+/** Minimal REST surface used by the candle fetcher, so pagination can be exercised with a stub client. */
+export interface CandleSource {
+  getCandles(params: {
+    coin: string;
+    interval: SupportedInterval;
+    startTime: number;
+    endTime: number;
+  }): Promise<Candle[]>;
+}
+
+/** Minimal REST surface used by the funding fetcher. */
+export interface FundingSource {
+  getFundingHistory(params: { coin: string; startTime: number; endTime: number }): Promise<FundingHistory[]>;
+}
+
 export function createRestClient(options: ClientOptions = {}): RestClient {
   return new RestClient({ testnet: Boolean(options.testnet) });
 }
@@ -39,18 +54,34 @@ export interface FetchCandlesOptions extends ClientOptions {
   startTime: number;
   endTime: number;
   maxPages?: number;
+  /** Optional client override, mainly for unit tests. */
+  client?: CandleSource;
 }
+
+/** Number of candles requested per page. Kept below the 5,000 candle response cap. */
+export const CANDLE_PAGE_SIZE = 4_500;
 
 /**
  * Fetches historical OHLCV candles across arbitrary time windows using
  * RestClient.getCandles and automatic pagination.
  */
+/**
+ * Fetches historical OHLCV candles across arbitrary time windows using
+ * RestClient.getCandles and automatic forward pagination in pages of up to
+ * 4,500 candles.
+ *
+ * Hyperliquid keeps roughly the most recent 5,000 candles for each interval.
+ * When a page comes back empty, the fetcher first probes the rest of the
+ * requested window in one call: if later candles exist (for example a newly
+ * listed market), it jumps to the first available candle; if nothing later
+ * exists, it stops. This keeps requests low for windows that start before the
+ * retained history.
+ */
 export async function fetchHistoricalCandles(options: FetchCandlesOptions): Promise<Candle[]> {
-  const client = createRestClient(options);
+  const client: CandleSource = options.client ?? createRestClient(options);
   const coin = normaliseCoin(options.coin);
   const stepMs = INTERVAL_MS[options.interval];
-  const chunkCandles = 4_500;
-  const chunkSpanMs = stepMs * chunkCandles;
+  const chunkSpanMs = stepMs * CANDLE_PAGE_SIZE;
   const maxPages = options.maxPages ?? 25;
 
   const collected: Candle[] = [];
@@ -68,7 +99,20 @@ export async function fetchHistoricalCandles(options: FetchCandlesOptions): Prom
     pages += 1;
 
     if (batch.length === 0) {
-      cursor = windowEnd + stepMs;
+      if (windowEnd >= options.endTime || pages >= maxPages) break;
+      const later = await client.getCandles({
+        coin,
+        interval: options.interval,
+        startTime: windowEnd + stepMs,
+        endTime: options.endTime,
+      });
+      pages += 1;
+      if (later.length === 0) break;
+      collected.push(...later);
+      const lastLater = later[later.length - 1]!.t;
+      // Stop once the probe reached the end of the requested window (one interval of slack for the open candle).
+      if (later.length < 5_000 && lastLater + stepMs >= options.endTime - stepMs) break;
+      cursor = lastLater + stepMs;
       continue;
     }
 
@@ -89,14 +133,19 @@ export interface FetchFundingOptions extends ClientOptions {
   startTime: number;
   endTime: number;
   maxPages?: number;
+  /** Optional client override, mainly for unit tests. */
+  client?: FundingSource;
 }
+
+/** Funding history responses return at most 500 hourly rows per call. */
+export const FUNDING_PAGE_SIZE = 500;
 
 /**
  * Fetches historical hourly funding rates using RestClient.getFundingHistory
  * with forward cursor pagination.
  */
 export async function fetchHistoricalFunding(options: FetchFundingOptions): Promise<FundingHistory[]> {
-  const client = createRestClient(options);
+  const client: FundingSource = options.client ?? createRestClient(options);
   const coin = normaliseCoin(options.coin);
   const maxPages = options.maxPages ?? 30;
 
@@ -116,7 +165,7 @@ export async function fetchHistoricalFunding(options: FetchFundingOptions): Prom
     collected.push(...batch);
 
     const lastTime = batch[batch.length - 1]!.time;
-    if (lastTime <= cursor || batch.length < 500) break;
+    if (lastTime <= cursor || batch.length < FUNDING_PAGE_SIZE) break;
     cursor = lastTime + 1;
   }
 

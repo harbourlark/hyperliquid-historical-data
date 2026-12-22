@@ -84,6 +84,28 @@ export function normaliseCoin(coin: string): string {
   return cleaned.includes('/') || cleaned.startsWith('@') ? cleaned : cleaned.toUpperCase();
 }
 
+/** Parses a comma separated coin list, normalising symbols and dropping duplicates while keeping order. */
+export function parseCoinList(raw: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of raw.split(',')) {
+    if (!part.trim()) continue;
+    const coin = normaliseCoin(part);
+    if (!seen.has(coin)) {
+      seen.add(coin);
+      out.push(coin);
+    }
+  }
+  if (out.length === 0) {
+    throw new Error('Provide at least one coin via --coins BTC,ETH,SOL.');
+  }
+  return out;
+}
+
+export function safeCoinFileName(coin: string): string {
+  return coin.replace(/[^a-zA-Z0-9_-]/g, '_');
+}
+
 export function isValidWalletAddress(address: string): boolean {
   return /^0x[a-fA-F0-9]{40}$/.test(address.trim());
 }
@@ -256,6 +278,16 @@ export interface FundingSummary {
   cumulativePct: number;
   minRate: number;
   maxRate: number;
+  /** Median hourly funding rate (decimal). */
+  medianHourlyRate: number;
+  /** Hourly samples with a positive funding rate (longs pay shorts). */
+  positiveCount: number;
+  /** Hourly samples with a negative funding rate (shorts pay longs). */
+  negativeCount: number;
+  /** Lowest hourly rate expressed as annualised APR in percent. */
+  minAnnualisedAprPct: number;
+  /** Highest hourly rate expressed as annualised APR in percent. */
+  maxAnnualisedAprPct: number;
 }
 
 export function summariseFunding(rows: readonly FundingHistory[]): FundingSummary {
@@ -269,18 +301,32 @@ export function summariseFunding(rows: readonly FundingHistory[]): FundingSummar
       cumulativePct: 0,
       minRate: 0,
       maxRate: 0,
+      medianHourlyRate: 0,
+      positiveCount: 0,
+      negativeCount: 0,
+      minAnnualisedAprPct: 0,
+      maxAnnualisedAprPct: 0,
     };
   }
   let sum = 0;
   let minRate = Infinity;
   let maxRate = -Infinity;
+  let positiveCount = 0;
+  let negativeCount = 0;
+  const rates: number[] = [];
   for (const r of rows) {
     const val = Number(r.fundingRate);
     sum += val;
+    rates.push(val);
+    if (val > 0) positiveCount += 1;
+    if (val < 0) negativeCount += 1;
     if (val < minRate) minRate = val;
     if (val > maxRate) maxRate = val;
   }
   const mean = sum / rows.length;
+  rates.sort((a, b) => a - b);
+  const mid = Math.floor(rates.length / 2);
+  const medianHourlyRate = rates.length % 2 === 1 ? rates[mid]! : (rates[mid - 1]! + rates[mid]!) / 2;
   return {
     count: rows.length,
     firstTime: new Date(rows[0]!.time).toISOString(),
@@ -290,6 +336,11 @@ export function summariseFunding(rows: readonly FundingHistory[]): FundingSummar
     cumulativePct: sum * 100,
     minRate,
     maxRate,
+    medianHourlyRate,
+    positiveCount,
+    negativeCount,
+    minAnnualisedAprPct: minRate * 24 * 365 * 100,
+    maxAnnualisedAprPct: maxRate * 24 * 365 * 100,
   };
 }
 

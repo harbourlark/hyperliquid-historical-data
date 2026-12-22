@@ -15,6 +15,7 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 | `fills` | Download historical trade fills, notional volume, fees, and realised PnL for any public `0x...` wallet | REST (`getUserFillsByTime`) |
 | `dataset` | Bundle multi-coin OHLCV candles and funding history for backtesting (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `record` | Stream live WebSocket candles for one or more coins (dry-run by default; `--live --out <file>` appends JSONL) | WebSocket (`candle`) |
+| `batch` | Download candles or hourly funding for several coins in one run, with per-coin files, an optional combined file, and a per-coin gap and coverage table (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 
 ## Quick start
 
@@ -40,6 +41,22 @@ node dist/cli.js candles --coin BTC --interval 1h --hours 12 --testnet --json
 
 Supported intervals: `1m`, `3m`, `5m`, `15m`, `30m`, `1h`, `2h`, `4h`, `8h`, `12h`, `1d`, `3d`, `1w`, `1M`.
 
+Every `candles` run ends with a data-quality line that counts missing candle intervals and gaps. Hyperliquid keeps roughly the most recent 5,000 candles for each interval, so a long lookback returns the retained history and the quality line reports how many requested intervals come before the first row:
+
+```text
+$ node dist/cli.js candles --coin ETH --interval 1h --days 400 --limit 3
+Hyperliquid historical candles (mainnet, ETH 1h, 5000 candles)
+Range: 2026-05-28T02:00:00.000Z to 2026-12-22T09:00:00.000Z  |  High: 2,809.50  |  Low: 1,243.30  |  Change: -26.87%  |  Volume: 106,323,062.26
+
+Open time (UTC)       Open        High         Low       Close       Volume  Trades
+--------------------  ----------  ----------  ----------  ----------  ----------  ------
+2026-12-22 07:00:00Z    1,454.70    1,455.60    1,446.40    1,452.40    9,380.68    4009
+2026-12-22 08:00:00Z    1,452.30    1,477.50    1,447.60    1,474.50   19,382.66    7532
+2026-12-22 09:00:00Z    1,474.60    1,478.20    1,472.90    1,476.40    2,708.72    1794
+
+Quality: 0 missing intervals in 0 gaps  |  coverage 100.00%  |  4600 requested intervals before the first row
+```
+
 ### 2. Download historical funding rates
 
 ```bash
@@ -48,6 +65,25 @@ node dist/cli.js funding --coin BTC --days 14 --limit 10
 
 # Export SOL funding history to CSV
 node dist/cli.js funding --coin SOL --days 30 --format csv --out ./data/sol-funding.csv
+```
+
+The funding summary shows the mean, median, minimum, and maximum hourly rate with annualised APR, plus how many hours funding was positive or negative. The last line is the data-quality check, which counts missing hourly samples:
+
+```text
+$ node dist/cli.js funding --coin BTC --days 30 --limit 5
+Hyperliquid funding history (mainnet, BTC, 720 hourly samples)
+Mean hourly: 0.00072%  |  Annualised APR: 6.34%  |  Cumulative: 0.5210%
+Min hourly: -0.00291% (-25.50% APR)  |  Max hourly: 0.00125% (10.95% APR)  |  Median hourly: 0.00125%  |  Positive: 574  |  Negative: 146
+
+Time (UTC)            Rate (%)     Rate (bps)  Annualised APR  Premium (%)
+--------------------  -----------  ----------  --------------  -----------
+2026-12-22 05:00:00Z     0.00125%      0.1250          10.95%    -0.02125%
+2026-12-22 06:00:00Z     0.00125%      0.1250          10.95%    -0.03870%
+2026-12-22 07:00:00Z     0.00007%      0.0066           0.58%    -0.04947%
+2026-12-22 08:00:00Z    -0.00033%     -0.0325          -2.85%    -0.05260%
+2026-12-22 09:00:00Z     0.00125%      0.1250          10.95%    -0.03649%
+
+Quality: 0 missing intervals in 0 gaps  |  coverage 100.00%
 ```
 
 ### 3. Export public wallet trade history
@@ -83,6 +119,79 @@ node dist/cli.js record --coins BTC,ETH --interval 1m --duration 10
 node dist/cli.js record --coins BTC,ETH --interval 1m --duration 60 --live --out ./data/live-candles.jsonl
 ```
 
+### 6. Batch download candles or funding for several coins
+
+`batch` downloads one data type across a list of coins, deduplicates rows by timestamp, checks each series for gaps, and prints a per-coin summary. Like `dataset`, it previews the result in dry-run mode first. Pass `--live` to write one file per coin to `--out-dir`, and add `--combined` to also write a single file containing every coin, which loads straight into DuckDB, Polars, pandas, or a Node backtester.
+
+```bash
+# Preview 30 days of 1h candles for four coins
+node dist/cli.js batch --coins BTC,ETH,SOL,HYPE --interval 1h --days 30
+
+# Write 15m candles as JSONL, one file per coin plus a combined file
+node dist/cli.js batch --coins BTC,ETH,SOL --interval 15m --days 7 --format jsonl --combined --out-dir ./data --live
+
+# 90 days of hourly funding for four coins as CSV, with a combined file
+node dist/cli.js batch --kind funding --coins BTC,ETH,SOL,HYPE --days 90 --format csv --combined --out-dir ./data --live
+
+# candles --coins and funding --coins run the same batch download
+node dist/cli.js funding --coins BTC,ETH,SOL,HYPE --days 90 --format csv --combined --out-dir ./data --live
+
+# Print the per-coin summary as CSV for a spreadsheet or notebook
+node dist/cli.js batch --kind funding --coins BTC,ETH,SOL --days 30 --format csv --summary
+```
+
+Batch flags: `--kind candles|funding` (default `candles`), `--coins`, `--interval`, `--days`, `--hours`, `--from`, `--to`, `--format csv|json|jsonl` (sets the file format, default `csv`), `--out-dir` (default `./data`), `--combined`, `--summary`, `--live`, `--testnet`, and `--json` for a structured summary.
+
+Example output from Hyperliquid mainnet:
+
+```text
+$ node dist/cli.js batch --coins BTC,ETH,SOL,HYPE --interval 1h --days 30
+Hyperliquid batch candles 1h download (mainnet, DRY-RUN (pass --live to write files))
+Window: 2026-11-22T09:26:32.144Z to 2026-12-22T09:26:32.144Z  |  Format: csv
+
+Coin      Rows  First (UTC)       Last (UTC)        Missing  Gaps  Coverage    Change  File
+-------------------------------------------------------------------------------------------
+BTC        720  2026-11-22 10:00  2026-12-22 09:00        0     0   100.00%   -25.33%  data/BTC_candles_1h.csv
+ETH        720  2026-11-22 10:00  2026-12-22 09:00        0     0   100.00%   -13.95%  data/ETH_candles_1h.csv
+SOL        720  2026-11-22 10:00  2026-12-22 09:00        0     0   100.00%   -18.35%  data/SOL_candles_1h.csv
+HYPE       720  2026-11-22 10:00  2026-12-22 09:00        0     0   100.00%     5.45%  data/HYPE_candles_1h.csv
+
+Total rows: 2880 across 4 coins
+
+$ node dist/cli.js batch --coins BTC,ETH,SOL --interval 15m --days 7 --format jsonl --combined --out-dir ./data --live
+Hyperliquid batch candles 15m download (mainnet, LIVE (files written))
+Window: 2026-12-15T09:26:37.677Z to 2026-12-22T09:26:37.677Z  |  Format: jsonl
+
+Coin      Rows  First (UTC)       Last (UTC)        Missing  Gaps  Coverage    Change  File
+-------------------------------------------------------------------------------------------
+BTC        672  2026-12-15 09:30  2026-12-22 09:15        0     0   100.00%     2.14%  data/BTC_candles_15m.jsonl
+ETH        672  2026-12-15 09:30  2026-12-22 09:15        0     0   100.00%     7.58%  data/ETH_candles_15m.jsonl
+SOL        672  2026-12-15 09:30  2026-12-22 09:15        0     0   100.00%     3.69%  data/SOL_candles_15m.jsonl
+
+Total rows: 2016 across 3 coins
+Combined file: data/all_candles_15m.jsonl
+
+$ node dist/cli.js funding --coins BTC,ETH,SOL,HYPE --days 90 --format csv --combined --out-dir ./data --live
+Hyperliquid batch hourly funding download (mainnet, LIVE (files written))
+Window: 2026-09-23T09:26:41.733Z to 2026-12-22T09:26:41.733Z  |  Format: csv
+
+Coin      Rows  First (UTC)       Last (UTC)        Missing  Gaps  Coverage  Mean APR  File
+-------------------------------------------------------------------------------------------
+BTC       2160  2026-09-23 10:00  2026-12-22 09:00        0     0   100.00%     7.76%  data/BTC_funding.csv
+ETH       2160  2026-09-23 10:00  2026-12-22 09:00        0     0   100.00%     6.53%  data/ETH_funding.csv
+SOL       2160  2026-09-23 10:00  2026-12-22 09:00        0     0   100.00%     5.01%  data/SOL_funding.csv
+HYPE      2160  2026-09-23 10:00  2026-12-22 09:00        0     0   100.00%     9.90%  data/HYPE_funding.csv
+
+Total rows: 8640 across 4 coins
+Combined file: data/all_funding.csv
+
+$ node dist/cli.js batch --kind funding --coins BTC,ETH,SOL --days 30 --format csv --summary
+coin,kind,rows,first_time,last_time,missing_intervals,gaps,coverage_pct,missing_before,missing_after,change_pct,mean_apr_pct,min_apr_pct,max_apr_pct,file
+BTC,funding,720,2026-11-22T10:00:00.006Z,2026-12-22T09:00:00.016Z,0,0,100,0,0,,6.34,-25.5,10.95,data/BTC_funding.csv
+ETH,funding,720,2026-11-22T10:00:00.006Z,2026-12-22T09:00:00.016Z,0,0,100,0,0,,6.48,-17.98,10.95,data/ETH_funding.csv
+SOL,funding,720,2026-11-22T10:00:00.006Z,2026-12-22T09:00:00.016Z,0,0,100,0,0,,4.42,-32.22,10.95,data/SOL_funding.csv
+```
+
 ## Programmatic usage
 
 Import the paginated fetchers and CSV formatters directly in your own TypeScript backtesting or research scripts:
@@ -92,6 +201,8 @@ import {
   fetchHistoricalCandles,
   fetchHistoricalFunding,
   candlesToCsv,
+  detectCandleGaps,
+  summariseFunding,
 } from 'hyperliquid-historical-data';
 
 const endTime = Date.now();
@@ -111,6 +222,8 @@ const funding = await fetchHistoricalFunding({
 });
 
 console.log(`Fetched ${candles.length} candles and ${funding.length} funding rows.`);
+console.log(`Missing candle intervals: ${detectCandleGaps(candles, '1h').missing}`);
+console.log(`Mean funding APR: ${summariseFunding(funding).annualisedAprPct.toFixed(2)}%`);
 console.log(candlesToCsv(candles).slice(0, 240));
 ```
 

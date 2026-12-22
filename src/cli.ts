@@ -9,6 +9,20 @@ import {
   recordLiveCandles,
 } from './fetchers.js';
 import {
+  batchSummaryToCsv,
+  renderBatchTable,
+  runBatchDownload,
+  type BatchFileFormat,
+  type BatchKind,
+} from './batch.js';
+import {
+  candleWindowCoverage,
+  detectCandleGaps,
+  detectFundingGaps,
+  formatGapLine,
+  fundingWindowCoverage,
+} from './quality.js';
+import {
   candlesToCsv,
   fillsToCsv,
   formatNumber,
@@ -17,6 +31,7 @@ import {
   isSupportedInterval,
   isValidWalletAddress,
   normaliseCoin,
+  parseCoinList,
   resolveTimeRange,
   summariseCandles,
   summariseFills,
@@ -121,6 +136,16 @@ Commands:
   fills     Download historical trade fills for any public 0x... wallet address
   dataset   Bundle multi-coin OHLCV + funding history for backtesting (dry-run default, --live writes files)
   record    Stream live WebSocket candles (dry-run default, --live appends to --out)
+  batch     Download candles or funding for several coins with per-coin files and gap checks
+
+Batch flags:
+  --coins <list>         Comma separated coins, for example BTC,ETH,SOL
+  --kind <kind>          candles | funding (default: candles)
+  --out-dir <dir>        Directory for per-coin files (default: ./data)
+  --combined             Also write one combined file with every coin
+  --summary              With --format csv or jsonl, print the per-coin summary instead of the table
+                         candles --coins <list> and funding --coins <list> run the same batch download
+  --live                 Write the files (batch is a dry-run preview by default)
 
 Common flags:
   --testnet              Use Hyperliquid testnet instead of mainnet
@@ -139,6 +164,8 @@ Examples:
   hl-data fills --wallet 0x7fdafde5cfb5465924316eced2d3715494c517d1 --days 7 --limit 10
   hl-data dataset --coins BTC,ETH,SOL --interval 1h --days 7 --out-dir ./data
   hl-data record --coins BTC,ETH --interval 1m --duration 10
+  hl-data batch --coins BTC,ETH,SOL --interval 1h --days 30 --format jsonl --out-dir ./data --live
+  hl-data batch --kind funding --coins BTC,ETH,SOL,HYPE --days 90 --format csv --combined --live
 `);
 }
 
@@ -176,6 +203,9 @@ function renderFundingTable(rows: readonly FundingHistory[], limit: number, coin
   }
   console.log(
     `Mean hourly: ${(summary.meanHourlyRate * 100).toFixed(5)}%  |  Annualised APR: ${summary.annualisedAprPct.toFixed(2)}%  |  Cumulative: ${summary.cumulativePct.toFixed(4)}%`,
+  );
+  console.log(
+    `Min hourly: ${(summary.minRate * 100).toFixed(5)}% (${summary.minAnnualisedAprPct.toFixed(2)}% APR)  |  Max hourly: ${(summary.maxRate * 100).toFixed(5)}% (${summary.maxAnnualisedAprPct.toFixed(2)}% APR)  |  Median hourly: ${(summary.medianHourlyRate * 100).toFixed(5)}%  |  Positive: ${summary.positiveCount}  |  Negative: ${summary.negativeCount}`,
   );
   console.log('');
   console.log('Time (UTC)            Rate (%)     Rate (bps)  Annualised APR  Premium (%)');
@@ -218,6 +248,11 @@ function renderFillsTable(fills: readonly UserFill[], limit: number, wallet: str
 }
 
 async function runCandles(flags: Map<string, string | boolean>): Promise<void> {
+  if (flags.has('coins')) {
+    flags.set('kind', 'candles');
+    await runBatch(flags);
+    return;
+  }
   const testnet = getBool(flags, 'testnet') || process.env.HL_TESTNET === 'true';
   const coin = normaliseCoin(getString(flags, 'coin', process.env.HL_DEFAULT_COIN ?? 'BTC')!);
   const interval = parseInterval(flags, (process.env.HL_DEFAULT_INTERVAL as SupportedInterval) || '1h');
@@ -233,6 +268,8 @@ async function runCandles(flags: Map<string, string | boolean>): Promise<void> {
 
   const candles = await fetchHistoricalCandles({ coin, interval, startTime, endTime, testnet });
   const summary = summariseCandles(candles);
+  const quality = detectCandleGaps(candles, interval);
+  const coverage = candleWindowCoverage(candles, interval, startTime, endTime);
 
   if (format === 'csv') {
     const csv = candlesToCsv(candles);
@@ -257,7 +294,7 @@ async function runCandles(flags: Map<string, string | boolean>): Promise<void> {
   }
 
   if (format === 'json') {
-    const payload = JSON.stringify({ network: testnet ? 'testnet' : 'mainnet', coin, interval, summary, candles }, null, 2) + '\n';
+    const payload = JSON.stringify({ network: testnet ? 'testnet' : 'mainnet', coin, interval, summary, quality: { ...quality, ...coverage }, candles }, null, 2) + '\n';
     if (out) {
       writeOutputFile(out, payload);
       console.log(`Saved ${candles.length} ${coin} ${interval} candles (JSON) to ${out}.`);
@@ -268,6 +305,10 @@ async function runCandles(flags: Map<string, string | boolean>): Promise<void> {
   }
 
   renderCandlesTable(candles, limit, coin, interval, testnet);
+  if (candles.length > 0) {
+    console.log('');
+    console.log(formatGapLine(quality, coverage));
+  }
   if (out) {
     writeOutputFile(out, candlesToCsv(candles));
     console.log(`\nExported ${candles.length} rows to ${out}.`);
@@ -275,6 +316,11 @@ async function runCandles(flags: Map<string, string | boolean>): Promise<void> {
 }
 
 async function runFunding(flags: Map<string, string | boolean>): Promise<void> {
+  if (flags.has('coins')) {
+    flags.set('kind', 'funding');
+    await runBatch(flags);
+    return;
+  }
   const testnet = getBool(flags, 'testnet') || process.env.HL_TESTNET === 'true';
   const coin = normaliseCoin(getString(flags, 'coin', process.env.HL_DEFAULT_COIN ?? 'BTC')!);
   const format = parseFormat(flags);
@@ -289,6 +335,8 @@ async function runFunding(flags: Map<string, string | boolean>): Promise<void> {
 
   const rows = await fetchHistoricalFunding({ coin, startTime, endTime, testnet });
   const summary = summariseFunding(rows);
+  const quality = detectFundingGaps(rows);
+  const coverage = fundingWindowCoverage(rows, startTime, endTime);
 
   if (format === 'csv') {
     const csv = fundingToCsv(rows);
@@ -313,7 +361,7 @@ async function runFunding(flags: Map<string, string | boolean>): Promise<void> {
   }
 
   if (format === 'json') {
-    const payload = JSON.stringify({ network: testnet ? 'testnet' : 'mainnet', coin, summary, funding: rows }, null, 2) + '\n';
+    const payload = JSON.stringify({ network: testnet ? 'testnet' : 'mainnet', coin, summary, quality: { ...quality, ...coverage }, funding: rows }, null, 2) + '\n';
     if (out) {
       writeOutputFile(out, payload);
       console.log(`Saved ${rows.length} ${coin} funding rows (JSON) to ${out}.`);
@@ -324,6 +372,10 @@ async function runFunding(flags: Map<string, string | boolean>): Promise<void> {
   }
 
   renderFundingTable(rows, limit, coin, testnet);
+  if (rows.length > 0) {
+    console.log('');
+    console.log(formatGapLine(quality, coverage));
+  }
   if (out) {
     writeOutputFile(out, fundingToCsv(rows));
     console.log(`\nExported ${rows.length} rows to ${out}.`);
@@ -543,6 +595,56 @@ async function runRecord(flags: Map<string, string | boolean>): Promise<void> {
   }
 }
 
+async function runBatch(flags: Map<string, string | boolean>): Promise<void> {
+  const testnet = getBool(flags, 'testnet') || process.env.HL_TESTNET === 'true';
+  const live = getBool(flags, 'live');
+  const kindRaw = (getString(flags, 'kind', 'candles') ?? 'candles').toLowerCase();
+  if (kindRaw !== 'candles' && kindRaw !== 'funding') {
+    throw new Error('Unsupported --kind "' + kindRaw + '". Choose candles or funding.');
+  }
+  const kind: BatchKind = kindRaw;
+  const interval = parseInterval(flags, '1h');
+  const coins = parseCoinList(getString(flags, 'coins', 'BTC,ETH,SOL')!);
+  const outDir = getString(flags, 'out-dir', './data')!;
+  const combined = getBool(flags, 'combined');
+  const summaryOnly = getBool(flags, 'summary');
+  const requested = parseFormat(flags);
+  const fileFormat: BatchFileFormat = requested === 'table' ? 'csv' : requested;
+  const { startTime, endTime } = resolveTimeRange({
+    from: getString(flags, 'from'),
+    to: getString(flags, 'to'),
+    days: getNumber(flags, 'days', 7),
+    hours: getNumber(flags, 'hours'),
+  });
+
+  const result = await runBatchDownload({
+    kind,
+    coins,
+    interval,
+    startTime,
+    endTime,
+    testnet,
+    format: fileFormat,
+    outDir,
+    write: live,
+    combined,
+  });
+
+  if (requested === 'json') {
+    console.log(JSON.stringify(result, null, 2));
+  } else if (requested === 'csv' && summaryOnly) {
+    process.stdout.write(batchSummaryToCsv(result));
+  } else if (requested === 'jsonl' && summaryOnly) {
+    process.stdout.write(result.coins.map((c) => JSON.stringify(c)).join('\n') + '\n');
+  } else {
+    process.stdout.write(renderBatchTable(result));
+  }
+
+  if (result.coins.some((c) => c.error)) {
+    process.exitCode = 1;
+  }
+}
+
 async function main(): Promise<void> {
   const { command, flags } = parseArgs(process.argv);
   if (command === 'help' || getBool(flags, 'help')) {
@@ -565,6 +667,9 @@ async function main(): Promise<void> {
       break;
     case 'record':
       await runRecord(flags);
+      break;
+    case 'batch':
+      await runBatch(flags);
       break;
     default:
       throw new Error(`Unknown command "${command}". Run with --help to see available commands.`);
