@@ -1,6 +1,6 @@
 {
   "name": "hyperliquid-historical-data",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "TypeScript CLI and library for downloading Hyperliquid historical OHLCV candles, funding rate history, wallet trade fills, and live candle datasets to CSV or JSONL via @siebly/hyperliquid-api.",
   "type": "module",
   "bin": {
@@ -50,5 +50,14 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.1.2"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/harbourlark/hyperliquid-historical-data.git"
+  },
+  "homepage": "https://github.com/harbourlark/hyperliquid-historical-data#readme",
+  "bugs": {
+    "url": "https://github.com/harbourlark/hyperliquid-historical-data/issues"
+  },
+  "author": "harbourlark"
 }

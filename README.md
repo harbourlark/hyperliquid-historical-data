@@ -19,6 +19,19 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 
 ## Quick start
 
+From npm, with Node.js 20 or newer:
+
+```bash
+# Run without installing
+npx --yes hyperliquid-historical-data --help
+
+# Or install globally, which adds the hl-data command
+npm install -g hyperliquid-historical-data
+hl-data --help
+```
+
+Or from a clone of this repository:
+
 ```bash
 git clone https://github.com/harbourlark/hyperliquid-historical-data.git
 cd hyperliquid-historical-data
