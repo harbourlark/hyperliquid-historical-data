@@ -71,3 +71,21 @@ export {
   type BatchCoinResult,
   type BatchResult,
 } from './batch.js';
+
+export {
+  syncArchives,
+  readArchive,
+  archiveFileName,
+  archiveToCsv,
+  renderSyncTable,
+  type HistoricalArchive,
+  type CandleArchive,
+  type FundingArchive,
+  type ArchiveKind,
+  type SyncOptions,
+  type SyncRange,
+  type SyncCoinResult,
+  type SyncResult,
+} from './archive.js';
+
+export { resampleCandles, type ResampleResult } from './resample.js';

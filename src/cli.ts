@@ -10,6 +10,7 @@ import {
   fetchHistoricalFunding,
   recordLiveCandles,
 } from './fetchers.js';
+import { ARCHIVE_HELP, runExportCli, runSyncCli } from './archive-cli.js';
 import {
   batchSummaryToCsv,
   renderBatchTable,
@@ -140,6 +141,10 @@ Commands:
   record    Stream live WebSocket candles (dry-run default, --live appends to --out)
   batch     Download candles or funding for several coins with per-coin files and gap checks
 
+Sync commands:
+  sync      Create or incrementally update persistent local archives (dry-run default, --live writes files)
+  export    Export or resample a saved archive offline
+
 Batch flags:
   --coins <list>         Comma separated coins, for example BTC,ETH,SOL
   --kind <kind>          candles | funding (default: candles)
@@ -159,7 +164,10 @@ Common flags:
   --from <iso|ms>        Start timestamp (ISO-8601 or epoch ms)
   --to <iso|ms>          End timestamp (ISO-8601 or epoch ms, default: now)
 
+${ARCHIVE_HELP}
 Examples:
+  hl-data sync --coins BTC,ETH --interval 1m --days 3 --csv --live
+  hl-data export --file ./data/archives/BTC_mainnet_candles_1m.archive.json --resample 15m --out ./data/btc-15m.csv
   hl-data candles --coin BTC --interval 1h --days 3
   hl-data candles --coin ETH --interval 15m --days 7 --format csv --out ./eth-15m.csv
   hl-data funding --coin BTC --days 14 --limit 10
@@ -669,6 +677,12 @@ async function main(): Promise<void> {
       break;
     case 'record':
       await runRecord(flags);
+      break;
+    case 'sync':
+      await runSyncCli(flags);
+      break;
+    case 'export':
+      runExportCli(flags);
       break;
     case 'batch':
       await runBatch(flags);

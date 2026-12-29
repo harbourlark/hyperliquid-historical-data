@@ -16,6 +16,8 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 | `dataset` | Bundle multi-coin OHLCV candles and funding history for backtesting (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `record` | Stream live WebSocket candles for one or more coins (dry-run by default; `--live --out <file>` appends JSONL) | WebSocket (`candle`) |
 | `batch` | Download candles or hourly funding for several coins in one run, with per-coin files, an optional combined file, and a per-coin gap and coverage table (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
+| `sync` | Create or incrementally update persistent candle and funding archives (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
+| `export` | Export, filter and resample saved archives without network access | Offline |
 
 ## Quick start
 
@@ -205,6 +207,54 @@ ETH,funding,720,2026-11-22T10:00:00.006Z,2026-12-22T09:00:00.016Z,0,0,100,0,0,,6
 SOL,funding,720,2026-11-22T10:00:00.006Z,2026-12-22T09:00:00.016Z,0,0,100,0,0,,4.42,-32.22,10.95,data/SOL_funding.csv
 ```
 
+### 7. Maintain an incremental archive
+
+Hyperliquid retains only the most recent 5,000 candles or so for each interval. Run `sync` regularly, for example from cron, to build a longer local history. The first run downloads the requested range (7 days by default). Later runs fetch from the last stored row, refresh that row in case the candle was still open, and keep all older saved rows.
+
+These commands are available when building from this repository:
+
+```bash
+# Preview the initial download without writing files
+node dist/cli.js sync --coins BTC,ETH --interval 1m --days 3
+
+# Create or update the archives and write CSV copies
+node dist/cli.js sync --coins BTC,ETH --interval 1m --days 3 --csv --live
+
+# Repeat later: fetch only the latest candle and newer rows
+node dist/cli.js sync --coins BTC,ETH --interval 1m --csv --live
+
+# Extend an existing archive further into the past
+node dist/cli.js sync --coin BTC --interval 1h --from 2026-12-01T00:00:00Z --live
+
+# Maintain hourly funding history and retry missing internal intervals
+node dist/cli.js sync --kind funding --coins BTC,ETH --days 90 --repair-gaps --live
+```
+
+Archives are stored in `./data/archives` by default (change with `--out-dir`). Each coin, network and data type has its own JSON archive, and candle archives are also separate for each interval. Use the same `--coin` or `--coins`, `--kind`, `--interval` and network on each run.
+
+- `--from`, `--days` or `--hours`: sets the initial range. On an existing archive, an earlier start downloads the missing earlier data. Use only one of these flags. Omit these flags in scheduled runs.
+- `--closed-only`: stores only completed candles. Enabling it also removes any unfinished candle already stored in that archive.
+- `--repair-gaps`: requests internal gaps again. Older candle gaps may no longer be recoverable from Hyperliquid.
+- `--csv`: also writes a CSV copy next to each archive. Pass it on every run, or use `export`, to keep a current CSV.
+- `--json`: prints a structured summary. Without `--live`, sync writes nothing.
+
+Each archive is replaced atomically, and a lock prevents two live syncs from writing the same archive at once. If a download fails or the existing archive is invalid, that archive is left unchanged and the command exits with a non-zero status. Other coins in the same run are still processed. If a process is forcibly stopped, remove its `.lock` file only after confirming that it is no longer running.
+
+### 8. Export and resample saved archives offline
+
+```bash
+# Export the whole archive as CSV to standard output
+node dist/cli.js export --file ./data/archives/BTC_mainnet_candles_1m.archive.json
+
+# Aggregate one-minute candles into hourly candles
+node dist/cli.js export --file ./data/archives/BTC_mainnet_candles_1m.archive.json --resample 1h --out ./data/btc-1h.csv
+
+# Export a selected date range as JSONL
+node dist/cli.js export --file ./data/archives/BTC_mainnet_funding.archive.json --from 2026-12-01 --to 2026-12-08 --format jsonl
+```
+
+`export` supports `csv` (default), `json` and `jsonl`. `--from` and `--to` are inclusive. Resampling uses UTC boundaries and requires a larger interval made up of a whole number of source intervals. Periods with missing source candles, and periods still open when the archive was last synchronised, are omitted by default; add `--include-incomplete` to retain them.
+
 ## Programmatic usage
 
 Import the paginated fetchers and CSV formatters directly in your own TypeScript backtesting or research scripts:
@@ -238,6 +288,37 @@ console.log(`Fetched ${candles.length} candles and ${funding.length} funding row
 console.log(`Missing candle intervals: ${detectCandleGaps(candles, '1h').missing}`);
 console.log(`Mean funding APR: ${summariseFunding(funding).annualisedAprPct.toFixed(2)}%`);
 console.log(candlesToCsv(candles).slice(0, 240));
+```
+
+
+To maintain the same archive from TypeScript:
+
+```ts
+import { readArchive, resampleCandles, syncArchives } from 'hyperliquid-historical-data';
+
+const now = Date.now();
+const result = await syncArchives({
+  coins: ['BTC', 'ETH'],
+  kind: 'candles',
+  interval: '15m',
+  startTime: now - 3 * 86_400_000,
+  endTime: now,
+  outDir: './data/archives',
+  write: true,
+  closedOnly: true,
+});
+
+for (const item of result.coins) {
+  if (item.error) {
+    console.error(item.coin, item.error);
+    continue;
+  }
+  const archive = readArchive(item.file);
+  if (archive.kind === 'candles') {
+    const hourly = resampleCandles(archive.rows, archive.interval, '1h');
+    console.log(item.coin, hourly.candles.length);
+  }
+}
 ```
 
 ## Development
