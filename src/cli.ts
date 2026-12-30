@@ -11,6 +11,7 @@ import {
   recordLiveCandles,
 } from './fetchers.js';
 import { ARCHIVE_HELP, runExportCli, runSyncCli } from './archive-cli.js';
+import { ACCOUNTS_HELP, runAccountsCli } from './accounts-cli.js';
 import {
   batchSummaryToCsv,
   renderBatchTable,
@@ -164,6 +165,7 @@ Common flags:
   --from <iso|ms>        Start timestamp (ISO-8601 or epoch ms)
   --to <iso|ms>          End timestamp (ISO-8601 or epoch ms, default: now)
 
+${ACCOUNTS_HELP}
 ${ARCHIVE_HELP}
 Examples:
   hl-data sync --coins BTC,ETH --interval 1m --days 3 --csv --live
@@ -683,6 +685,12 @@ async function main(): Promise<void> {
       break;
     case 'export':
       runExportCli(flags);
+      break;
+    case 'portfolio':
+      await runAccountsCli('portfolio', flags);
+      break;
+    case 'ledger':
+      await runAccountsCli('ledger', flags);
       break;
     case 'batch':
       await runBatch(flags);

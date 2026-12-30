@@ -18,6 +18,8 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 | `batch` | Download candles or hourly funding for several coins in one run, with per-coin files, an optional combined file, and a per-coin gap and coverage table (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `sync` | Create or incrementally update persistent candle and funding archives (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `export` | Export, filter and resample saved archives without network access | Offline |
+| `portfolio` | Download account value and PnL history for one or more public wallets, with value changes and PnL drawdown | REST (`getPortfolio`) |
+| `ledger` | Download paginated deposits, withdrawals, transfers, liquidations and vault events for one or more public wallets | REST (`getUserNonFundingLedgerUpdates`) |
 
 ## Quick start
 
@@ -100,6 +102,29 @@ Time (UTC)            Rate (%)     Rate (bps)  Annualised APR  Premium (%)
 
 Quality: 0 missing intervals in 0 gaps  |  coverage 100.00%
 ```
+
+### Download account value history and ledger events
+
+```bash
+# Weekly account value and PnL for one wallet
+node dist/cli.js portfolio --wallet 0x7b7f72a28fe109fa703eeed7984f2a8a68fedee2 --period week
+
+# Compare account summaries for several wallets
+node dist/cli.js portfolio --wallet 0xWalletA,0xWalletB --period day,month --summary
+
+# Export perpetual account history and filter its time range
+node dist/cli.js portfolio --wallet 0xWalletA --period perpAllTime --from 2026-12-01 --format csv --out ./data/portfolio.csv
+
+# Download deposits and withdrawals
+node dist/cli.js ledger --wallet 0xWalletA --days 30 --types deposit,withdraw --format csv --out ./data/transfers.csv
+
+# Summarise spot transfers by wallet and token
+node dist/cli.js ledger --wallet 0xWalletA,0xWalletB --days 30 --types spotTransfer --tokens HYPE,USDC --summary
+```
+
+Portfolio periods are `day`, `week`, `month`, `allTime`, their `perp` equivalents (`perpDay`, `perpWeek`, `perpMonth`, `perpAllTime`), or `all`. The summary reports the change in account value and PnL across the returned points. `maxDrawdown` is the largest decline in PnL from a previous peak, expressed as an amount. `volume` is the trading volume of the entire period returned by Hyperliquid, even when time filters are applied.
+
+Ledger amounts are unsigned values reported by Hyperliquid, except that `source` and `destination` identify the parties when available. Liquidation amounts are the liquidated position value when reported. Summaries group events separately by wallet, event type and token. If pagination reaches `--max-pages`, the command writes the partial result, prints a warning and exits with status 1. These commands do not overwrite existing output files.
 
 ### 3. Export public wallet trade history
 
