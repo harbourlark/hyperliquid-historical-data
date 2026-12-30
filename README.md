@@ -295,6 +295,22 @@ node dist/cli.js export --file ./data/archives/BTC_mainnet_funding.archive.json 
 
 `export` supports `csv` (default), `json` and `jsonl`. `--from` and `--to` are inclusive. Resampling uses UTC boundaries and requires a larger interval made up of a whole number of source intervals. Periods with missing source candles, and periods still open when the archive was last synchronised, are omitted by default; add `--include-incomplete` to retain them.
 
+### 9. Align several candle archives offline
+
+Combine two or more saved candle archives into one table with a column for each market. Put the file paths before the flags.
+
+```bash
+# Keep only timestamps present in every archive
+node dist/cli.js align ./data/archives/BTC_mainnet_candles_1h.archive.json ./data/archives/ETH_mainnet_candles_1h.archive.json --out ./data/closes.csv
+
+# Combine different intervals into four-hour candles
+node dist/cli.js align ./data/archives/BTC_mainnet_candles_1h.archive.json ./data/archives/ETH_mainnet_candles_15m.archive.json --resample 4h --join outer --format json
+```
+
+All archives must come from the same network and different markets. Archives with different candle intervals need `--resample`, which outputs complete periods only. `--join inner` (the default) keeps timestamps present in every archive. `--join outer` keeps every timestamp and leaves missing values empty in CSV or `null` in JSON and JSONL. The default field is closing price; use `--field` to choose `open`, `high`, `low`, `close` or `volume`. Candles that were still open when their archive was saved are excluded unless `--include-open` is set. `--from` and `--to` are inclusive.
+
+Library callers can use `alignCandleArchives()` with archives loaded by `readArchive()`, then convert the result with `alignedToCsv()`.
+
 ## Programmatic usage
 
 Import the paginated fetchers and CSV formatters directly in your own TypeScript backtesting or research scripts:

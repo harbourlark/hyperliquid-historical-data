@@ -91,3 +91,4 @@ export {
 export { resampleCandles, type ResampleResult } from './resample.js';
 export * from './accounts.js';
 export * from './wallet-activity.js';
+export { alignCandleArchives, alignedToCsv, type AlignOptions, type AlignedRow, type AlignResult } from './align.js';
