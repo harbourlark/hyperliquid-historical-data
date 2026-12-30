@@ -90,3 +90,4 @@ export {
 
 export { resampleCandles, type ResampleResult } from './resample.js';
 export * from './accounts.js';
+export * from './wallet-activity.js';

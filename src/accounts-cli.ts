@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import type { PortfolioPeriod } from '@siebly/hyperliquid-api';
 import { fetchLedgerHistory, fetchPortfolioHistory, PORTFOLIO_PERIODS } from './accounts.js';
 import { parseTimestampMs, resolveTimeRange } from './utils.js';
+import { fetchWalletActivity, summariseWalletActivity, type WalletActivityCommand } from './wallet-activity.js';
 
 type Flags = Map<string, string | boolean>;
 
@@ -15,13 +16,25 @@ export const ACCOUNTS_HELP = [
   '  ledger --wallet <list>     Deposits, withdrawals, transfers, liquidations and vault events',
   '                             --from, --to, --days (default 7), --hours, --types, --tokens',
   '                             --min-amount, --max-pages (default 25), --summary',
-  '  Both commands support --format table|csv|json|jsonl, --limit, --testnet and --out.',
+  "  funding-payments --wallet <list>  Funding paid and received by public wallets",
+  "  twaps --wallet <list>      TWAP order history (--status, --twap-id)",
+  "  twap-fills --wallet <list> Individual TWAP fills (--twap-id)",
+  "                             These three commands support --days, --hours, --from, --to,",
+  "                             --coins, --max-pages, --summary and --daily",
+  "  All account history commands support --format table|csv|json|jsonl, --limit, --testnet and --out.",
   '',
 ].join('\n');
 
-export async function runAccountsCli(command: 'portfolio' | 'ledger', flags: Flags): Promise<void> {
+export async function runAccountsCli(command: 'portfolio' | 'ledger' | WalletActivityCommand, flags: Flags): Promise<void> {
   const common = ['wallet', 'wallets', 'from', 'to', 'format', 'json', 'testnet', 'out', 'limit', 'summary'];
   const allowed = new Set([...common, ...(command === 'portfolio' ? ['period'] : ['days', 'hours', 'types', 'tokens', 'min-amount', 'max-pages'])]);
+  const activity = command === 'funding-payments' || command === 'twaps' || command === 'twap-fills';
+  if (activity) {
+    for (const key of ['types', 'tokens', 'min-amount']) allowed.delete(key);
+    for (const key of ['days', 'hours', 'coins', 'max-pages', 'daily']) allowed.add(key);
+    if (command !== 'funding-payments') allowed.add('twap-id');
+    if (command === 'twaps') allowed.add('status');
+  }
   for (const key of flags.keys()) if (!allowed.has(key)) throw new Error('Unsupported flag for ' + command + ': --' + key);
 
   const str = (key: string): string | undefined => {
@@ -64,7 +77,39 @@ export async function runAccountsCli(command: 'portfolio' | 'ledger', flags: Fla
   if (out && existsSync(out)) throw new Error('Output file already exists: ' + out);
 
   let rows: object[];
-  if (command === 'portfolio') {
+  if (activity) {
+    const from = str('from');
+    const days = number('days', 0.001);
+    const hours = number('hours', 0.001);
+    if ([from, days, hours].filter((v) => v !== undefined).length > 1) throw new Error('Use only one of --from, --days or --hours.');
+    const to = str('to');
+    const range = resolveTimeRange({
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(days !== undefined ? { days } : {}),
+      ...(hours !== undefined ? { hours } : {}),
+    });
+    const coins = split(str('coins'), 'coins');
+    const statuses = split(str('status'), 'status');
+    const twapId = number('twap-id', 0, true);
+    const maxPages = number('max-pages', 1, true);
+    const daily = bool('daily');
+    const result = await fetchWalletActivity({
+      command: command as WalletActivityCommand,
+      wallets,
+      testnet,
+      ...range,
+      ...(coins ? { coins } : {}),
+      ...(statuses ? { statuses } : {}),
+      ...(twapId !== undefined ? { twapId } : {}),
+      ...(maxPages !== undefined ? { maxPages } : {}),
+    });
+    if (!result.complete) {
+      console.error('Warning: wallet history pagination reached --max-pages. The output is incomplete; narrow the time range or increase --max-pages.');
+      process.exitCode = 1;
+    }
+    rows = summary || daily ? summariseWalletActivity(result.rows, daily) : result.rows;
+  } else if (command === 'portfolio') {
     const requested = split(str('period'), 'period') ?? ['week'];
     const periods: PortfolioPeriod[] = (requested.includes('all') ? [...PORTFOLIO_PERIODS] : requested).map((p) => {
       const found = PORTFOLIO_PERIODS.find((x) => x === p);
@@ -117,6 +162,7 @@ export async function runAccountsCli(command: 'portfolio' | 'ledger', flags: Fla
   const records = rows.map((row) => {
     const r = { ...(row as Record<string, unknown>) };
     if (typeof r.time === 'number') r.time = new Date(r.time).toISOString();
+    if (typeof r.started === 'number') r.started = new Date(r.started).toISOString();
     return r;
   });
   let content: string;

@@ -20,6 +20,9 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 | `export` | Export, filter and resample saved archives without network access | Offline |
 | `portfolio` | Download account value and PnL history for one or more public wallets, with value changes and PnL drawdown | REST (`getPortfolio`) |
 | `ledger` | Download paginated deposits, withdrawals, transfers, liquidations and vault events for one or more public wallets | REST (`getUserNonFundingLedgerUpdates`) |
+| `funding-payments` | Download funding paid and received by public wallets | REST (`getUserFundingHistory`) |
+| `twaps` | Download TWAP order history and execution progress | REST (`getTwapHistory`) |
+| `twap-fills` | Download individual TWAP fills | REST (`getUserTwapSliceFillsByTime`) |
 
 ## Quick start
 
@@ -125,6 +128,18 @@ node dist/cli.js ledger --wallet 0xWalletA,0xWalletB --days 30 --types spotTrans
 Portfolio periods are `day`, `week`, `month`, `allTime`, their `perp` equivalents (`perpDay`, `perpWeek`, `perpMonth`, `perpAllTime`), or `all`. The summary reports the change in account value and PnL across the returned points. `maxDrawdown` is the largest decline in PnL from a previous peak, expressed as an amount. `volume` is the trading volume of the entire period returned by Hyperliquid, even when time filters are applied.
 
 Ledger amounts are unsigned values reported by Hyperliquid, except that `source` and `destination` identify the parties when available. Liquidation amounts are the liquidated position value when reported. Summaries group events separately by wallet, event type and token. If pagination reaches `--max-pages`, the command writes the partial result, prints a warning and exits with status 1. These commands do not overwrite existing output files.
+
+### Download wallet funding payments and TWAP history
+
+Download the funding that a public wallet actually paid or received, and its time-weighted average price (TWAP) orders and fills. Replace the example address with a public wallet address.
+
+```bash
+node dist/cli.js funding-payments --wallet 0xYOUR_PUBLIC_WALLET --days 30 --daily --format csv --out ./data/funding-payments.csv
+node dist/cli.js twaps --wallet 0xYOUR_PUBLIC_WALLET --days 7 --coins BTC,ETH --status finished --format json
+node dist/cli.js twap-fills --wallet 0xYOUR_PUBLIC_WALLET --days 7 --twap-id 3316096 --format jsonl
+```
+
+Negative funding payments were paid by the wallet; positive payments were received. Use `--summary` to group by wallet and coin, or `--daily` to group by UTC day. The default range is seven days. Funding payments and TWAP fills are downloaded in pages. `twaps` filters the recent TWAP history that Hyperliquid retains, using the time of each status update.
 
 ### 3. Export public wallet trade history
 

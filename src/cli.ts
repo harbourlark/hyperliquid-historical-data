@@ -689,6 +689,11 @@ async function main(): Promise<void> {
     case 'portfolio':
       await runAccountsCli('portfolio', flags);
       break;
+    case 'funding-payments':
+    case 'twaps':
+    case 'twap-fills':
+      await runAccountsCli(command, flags);
+      break;
     case 'ledger':
       await runAccountsCli('ledger', flags);
       break;
