@@ -94,3 +94,5 @@ export * from './wallet-activity.js';
 export { alignCandleArchives, alignedToCsv, type AlignOptions, type AlignedRow, type AlignResult } from './align.js';
 export { importArchivesToSqlite, listSqliteSeries, querySqlite, type SqliteImportResult, type SqliteRow } from './sqlite.js';
 export { analyseSeasonality, seasonalityToCsv, type SeasonalityGroup, type SeasonalityOptions, type SeasonalityResult, type SeasonalityRow } from './seasonality.js';
+export { joinCandlesWithFunding, joinedFundingToCsv, type FundingJoinOptions, type FundingJoinResult, type FundingJoinRow } from './funding-join.js';
+export { createArchiveServer, type ArchiveServerOptions } from './serve.js';

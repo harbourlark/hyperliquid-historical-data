@@ -19,6 +19,8 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 | `sync` | Create or incrementally update persistent candle and funding archives (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `export` | Export, filter and resample saved archives without network access | Offline |
 | `sqlite` | Import candle and funding archives into SQLite and run read-only SQL queries | Offline |
+| `join-funding` | Combine saved candle and funding archives into one dataset, with funding coverage and cumulative rates | Offline |
+| `serve` | Serve saved archives and combined candle and funding data through a local read-only REST API | Offline |
 | `portfolio` | Download account value and PnL history for one or more public wallets, with value changes and PnL drawdown | REST (`getPortfolio`) |
 | `ledger` | Download paginated deposits, withdrawals, transfers, liquidations and vault events for one or more public wallets | REST (`getUserNonFundingLedgerUpdates`) |
 | `funding-payments` | Download funding paid and received by public wallets | REST (`getUserFundingHistory`) |
@@ -364,6 +366,54 @@ console.log(querySqlite('./data/market.sqlite', 'SELECT COUNT(*) AS rows FROM ca
 ```
 
 See [Siebly](https://siebly.io/) and [Siebly documentation](https://docs.siebly.com/hyperliquid/) for the Hyperliquid SDK used to download the data.
+
+### 12. Join historical candles and funding rates offline
+
+Combine a candle archive and a funding archive for the same coin and network into one dataset:
+
+~~~bash
+node dist/cli.js join-funding ./data/archives/BTC_mainnet_candles_15m.archive.json ./data/archives/BTC_mainnet_funding.archive.json --resample 4h --out ./data/btc-candles-funding.csv
+
+node dist/cli.js join-funding ./data/archives/BTC_mainnet_candles_1h.archive.json ./data/archives/BTC_mainnet_funding.archive.json --require-complete --format json
+~~~
+
+Each hourly funding record is assigned to its nearest UTC hour and then to the candle containing that hour. A record at the start of an hour belongs to the candle opening at that time. Each output row includes the number of funding records, the number missing, the sum and average of the recorded rates, and a running cumulative sum across the exported rows. If a candle expects funding records but none are present, its funding sum is empty in CSV and null in JSON. Partial data uses the available records and sets `funding_complete` to false. Candles with no funding settlement expected have a sum of zero.
+
+`last_funding_rate` and `last_premium` contain the latest values recorded by the candle's closing time, including values from before a filtered date range. This also supplies funding values for candles shorter than one hour. Rates are decimal fractions, so `0.0001` means 0.01%.
+
+`--from` and `--to` filter output candles by opening time and are inclusive. Open candles are excluded unless `--include-open` is set. Resampling omits incomplete periods, except for the current period when `--include-open` is set. Put archive paths before boolean flags. `--require-complete` drops candles with missing funding records. Output formats are `csv` (default), `json` and `jsonl`.
+
+~~~ts
+import { readArchive, joinCandlesWithFunding } from 'hyperliquid-historical-data';
+
+const data = joinCandlesWithFunding(
+  readArchive('./data/archives/BTC_mainnet_candles_1h.archive.json'),
+  readArchive('./data/archives/BTC_mainnet_funding.archive.json'),
+);
+console.log(data.rows);
+~~~
+
+### 13. Serve saved historical data through a local REST API
+
+~~~bash
+node dist/cli.js serve ./data/archives --port 8787
+~~~
+
+The server listens on `127.0.0.1` and provides read-only access without making exchange API requests. It reads `*.archive.json` files directly inside the directory and picks up changes made by `sync`. Stop it with Ctrl+C.
+
+~~~bash
+curl http://127.0.0.1:8787/archives
+curl 'http://127.0.0.1:8787/data?coin=BTC&interval=15m&resample=1h&limit=100'
+curl 'http://127.0.0.1:8787/data?coin=BTC&kind=funding&order=desc&format=csv'
+curl 'http://127.0.0.1:8787/candles-funding?coin=BTC&interval=1h&limit=100&offset=100'
+curl 'http://127.0.0.1:8787/data?coin=BTC&interval=15m&network=testnet&format=jsonl'
+~~~
+
+`/archives` lists available archives and their `/archives/:id` URLs. `/data` selects candles (default) or funding using `coin`, `kind`, `interval` (default `1h` for candles) and `network` (default `mainnet`). `/candles-funding` returns the combined dataset and also accepts `requireComplete=true`. If several files contain the same series, these selection endpoints return HTTP 409; use the individual archive URL to read one of them.
+
+Data endpoints accept inclusive `from` and `to` timestamps, `limit` (default 100, maximum 10,000), `offset`, `order=asc|desc` and `format=json|jsonl|csv`. JSON responses include `nextOffset`, which is null when there are no more rows. Candle endpoints accept `resample` and `includeOpen=true`. Open candles and incomplete resampled periods follow the same rules as `join-funding`.
+
+To allow a browser application hosted elsewhere to read the API, pass its origin, for example `--cors-origin http://localhost:3000`. Multiple origins can be separated by commas. Library users can create the same Node.js server with `createArchiveServer('./data/archives')` and listen on a local address.
 
 ## Programmatic usage
 
