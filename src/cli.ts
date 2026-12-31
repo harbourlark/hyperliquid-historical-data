@@ -11,6 +11,7 @@ import {
   recordLiveCandles,
 } from './fetchers.js';
 import { ALIGN_HELP, runAlignCli } from './align-cli.js';
+import { SEASONALITY_HELP, runSeasonalityCli } from './seasonality-cli.js';
 import { SQLITE_HELP, runSqliteCli } from './sqlite-cli.js';
 import { ARCHIVE_HELP, runExportCli, runSyncCli } from './archive-cli.js';
 import { ACCOUNTS_HELP, runAccountsCli } from './accounts-cli.js';
@@ -168,7 +169,7 @@ Common flags:
   --to <iso|ms>          End timestamp (ISO-8601 or epoch ms, default: now)
 
 ${ACCOUNTS_HELP}
-${ARCHIVE_HELP}${ALIGN_HELP}${SQLITE_HELP}
+${ARCHIVE_HELP}${ALIGN_HELP}${SEASONALITY_HELP}${SQLITE_HELP}
 Examples:
   hl-data sync --coins BTC,ETH --interval 1m --days 3 --csv --live
   hl-data export --file ./data/archives/BTC_mainnet_candles_1m.archive.json --resample 15m --out ./data/btc-15m.csv
@@ -693,6 +694,9 @@ async function main(): Promise<void> {
       break;
     case 'align':
       runAlignCli(flags, positionals);
+      break;
+    case 'seasonality':
+      runSeasonalityCli(flags, positionals);
       break;
     case 'portfolio':
       await runAccountsCli('portfolio', flags);

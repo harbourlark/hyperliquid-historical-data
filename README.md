@@ -317,6 +317,20 @@ Library callers can use `alignCandleArchives()` with archives loaded by `readArc
 Combine saved candle and funding archives into one SQLite database without network access. SQLite support uses the built-in ~node:sqlite~ module and requires Node.js 22.13 or later. Other commands continue to support Node.js 20.
 
 ~~~bash
+
+### 11. Compare historical candles by hour, weekday or month
+
+Group a saved candle archive by the UTC hour, weekday or month in which each candle opened. This command works offline and does not require an API key.
+
+```bash
+node dist/cli.js seasonality ./data/archives/BTC_mainnet_candles_1h.archive.json --by hour --out ./data/btc-hours.csv
+node dist/cli.js seasonality ./data/archives/BTC_mainnet_candles_1h.archive.json --by weekday --format json
+```
+
+`--by` accepts `hour` (default), `weekday` or `month`. Hourly grouping requires candles of one hour or less; weekday grouping requires daily candles or shorter. Each group reports the number of candles, average and median open-to-close return, average high-to-low range, percentage of positive candles, volume and number of trades. Groups without candles are omitted. Candles that were still open when the archive was saved are excluded unless `--include-open` is set, in which case the archive path must come first. `--from` and `--to` are inclusive. Output is `csv`, `json` or `jsonl`.
+
+Library callers can pass an archive from `readArchive()` to `analyseSeasonality()` and convert the result with `seasonalityToCsv()`.
+
 # Preview the archives in a directory without writing a database
 node dist/cli.js sqlite import ./data/archives --db ./data/market.sqlite --dry-run
 

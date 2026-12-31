@@ -93,3 +93,4 @@ export * from './accounts.js';
 export * from './wallet-activity.js';
 export { alignCandleArchives, alignedToCsv, type AlignOptions, type AlignedRow, type AlignResult } from './align.js';
 export { importArchivesToSqlite, listSqliteSeries, querySqlite, type SqliteImportResult, type SqliteRow } from './sqlite.js';
+export { analyseSeasonality, seasonalityToCsv, type SeasonalityGroup, type SeasonalityOptions, type SeasonalityResult, type SeasonalityRow } from './seasonality.js';
