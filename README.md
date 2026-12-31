@@ -18,6 +18,7 @@ No API key or private key is required. Every command reads public Hyperliquid ma
 | `batch` | Download candles or hourly funding for several coins in one run, with per-coin files, an optional combined file, and a per-coin gap and coverage table (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `sync` | Create or incrementally update persistent candle and funding archives (dry-run by default; `--live` writes files) | REST (`getCandles`, `getFundingHistory`) |
 | `export` | Export, filter and resample saved archives without network access | Offline |
+| `sqlite` | Import candle and funding archives into SQLite and run read-only SQL queries | Offline |
 | `portfolio` | Download account value and PnL history for one or more public wallets, with value changes and PnL drawdown | REST (`getPortfolio`) |
 | `ledger` | Download paginated deposits, withdrawals, transfers, liquidations and vault events for one or more public wallets | REST (`getUserNonFundingLedgerUpdates`) |
 | `funding-payments` | Download funding paid and received by public wallets | REST (`getUserFundingHistory`) |
@@ -310,6 +311,45 @@ node dist/cli.js align ./data/archives/BTC_mainnet_candles_1h.archive.json ./dat
 All archives must come from the same network and different markets. Archives with different candle intervals need `--resample`, which outputs complete periods only. `--join inner` (the default) keeps timestamps present in every archive. `--join outer` keeps every timestamp and leaves missing values empty in CSV or `null` in JSON and JSONL. The default field is closing price; use `--field` to choose `open`, `high`, `low`, `close` or `volume`. Candles that were still open when their archive was saved are excluded unless `--include-open` is set. `--from` and `--to` are inclusive.
 
 Library callers can use `alignCandleArchives()` with archives loaded by `readArchive()`, then convert the result with `alignedToCsv()`.
+
+### 10. Import archives into SQLite and run SQL queries
+
+Combine saved candle and funding archives into one SQLite database without network access. SQLite support uses the built-in ~node:sqlite~ module and requires Node.js 22.13 or later. Other commands continue to support Node.js 20.
+
+~~~bash
+# Preview the archives in a directory without writing a database
+node dist/cli.js sqlite import ./data/archives --db ./data/market.sqlite --dry-run
+
+# Import an entire directory or selected archive files
+node dist/cli.js sqlite import ./data/archives --db ./data/market.sqlite
+
+# List stored series
+node dist/cli.js sqlite list --db ./data/market.sqlite --format csv
+
+# Query numeric candle values with bound parameters
+node dist/cli.js sqlite query --db ./data/market.sqlite --sql "SELECT coin, open_time_utc, close, volume FROM candle_values WHERE network = ? AND coin = ? ORDER BY open_time DESC" --params '["mainnet","BTC"]' --limit 20 --format csv
+~~~
+
+Imports run in a single transaction. Repeating an import inserts new rows and updates changed rows, while retaining existing data from other intervals, coins and networks. Mainnet and Testnet data remain separate. The command refuses to modify unrelated existing SQLite databases. Directory imports read the files ending in ~.archive.json~ directly inside that directory and can be combined with individual archive paths.
+
+| Table or view | Contents |
+| --- | --- |
+| ~candles~ | Candle data keyed by ~network~, ~coin~, ~interval~ and ~open_time~, preserving original decimal strings |
+| ~funding~ | Funding data keyed by ~network~, ~coin~ and ~time~, preserving original decimal strings |
+| ~candle_values~ | Numeric candle values and a UTC timestamp for calculations |
+| ~funding_values~ | Numeric funding rates and premiums and a UTC timestamp for calcThe archive's open candles are imported as saved. Later imports replace those rows when the archive contains updated candles.
+
+Queries open the database in read-only mode. Output formats are `json` (default), `jsonl` and `csv`. Queries return at most 1,000 rows by default; increase `--limit` to a maximum of 100,000. A warning is written to standard error if more rows are available.
+
+```ts
+import { readArchive, importArchivesToSqlite, querySqlite } from 'hyperliquid-historical-data';
+
+const archive = readArchive('./data/archives/BTC_mainnet_candles_1h.archive.json');
+importArchivesToSqlite('./data/market.sqlite', [archive]);
+console.log(querySqlite('./data/market.sqlite', 'SELECT COUNT(*) AS rows FROM candles').rows);
+```
+
+See [Siebly](https://siebly.io/) and [Siebly documentation](https://docs.siebly.com/hyperliquid/) for the Hyperliquid SDK used to download the data.
 
 ## Programmatic usage
 
