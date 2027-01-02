@@ -11,6 +11,7 @@ import {
   recordLiveCandles,
 } from './fetchers.js';
 import { ALIGN_HELP, runAlignCli } from './align-cli.js';
+import { MERGE_HELP, runMergeCli } from './merge-cli.js';
 import { FUNDING_JOIN_HELP, runFundingJoinCli } from './funding-join-cli.js';
 import { SERVE_HELP, runServeCli } from './serve.js';
 import { SEASONALITY_HELP, runSeasonalityCli } from './seasonality-cli.js';
@@ -150,6 +151,8 @@ Commands:
 Sync commands:
   sync      Create or incrementally update persistent local archives (dry-run default, --live writes files)
   export    Export or resample a saved archive offline
+  diff      Compare two saved archives and show added, removed and changed rows
+  merge     Merge saved candle or funding archives of the same series offline
 
 Batch flags:
   --coins <list>         Comma separated coins, for example BTC,ETH,SOL
@@ -171,7 +174,7 @@ Common flags:
   --to <iso|ms>          End timestamp (ISO-8601 or epoch ms, default: now)
 
 ${ACCOUNTS_HELP}
-${ARCHIVE_HELP}${ALIGN_HELP}${SEASONALITY_HELP}${FUNDING_JOIN_HELP}${SERVE_HELP}${SQLITE_HELP}
+${ARCHIVE_HELP}${ALIGN_HELP}${MERGE_HELP}${SEASONALITY_HELP}${FUNDING_JOIN_HELP}${SERVE_HELP}${SQLITE_HELP}
 Examples:
   hl-data sync --coins BTC,ETH --interval 1m --days 3 --csv --live
   hl-data export --file ./data/archives/BTC_mainnet_candles_1m.archive.json --resample 15m --out ./data/btc-15m.csv
@@ -693,6 +696,10 @@ async function main(): Promise<void> {
       break;
     case 'sqlite':
       runSqliteCli(flags, positionals);
+      break;
+    case 'diff':
+    case 'merge':
+      runMergeCli(command, flags, positionals);
       break;
     case 'align':
       runAlignCli(flags, positionals);

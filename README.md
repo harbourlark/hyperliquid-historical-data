@@ -415,6 +415,38 @@ Data endpoints accept inclusive `from` and `to` timestamps, `limit` (default 100
 
 To allow a browser application hosted elsewhere to read the API, pass its origin, for example `--cors-origin http://localhost:3000`. Multiple origins can be separated by commas. Library users can create the same Node.js server with `createArchiveServer('./data/archives')` and listen on a local address.
 
+### 14. Compare and merge saved archives offline
+
+Compare an earlier archive with a later copy of the same series. The first file is the baseline.
+
+```bash
+node dist/cli.js diff ./data/btc-before.archive.json ./data/btc-after.archive.json
+node dist/cli.js diff ./data/btc-before.archive.json ./data/btc-after.archive.json --format csv --out ./data/btc-diff.csv
+node dist/cli.js diff ./data/btc-before.archive.json ./data/btc-after.archive.json --summary --exit-code
+```
+
+`diff` lists added and removed rows and the changed fields of rows with matching timestamps. It supports candle and funding archives stored as JSON. `--exit-code` exits with code 1 when the archives differ.
+
+Merge archives downloaded for different date ranges to keep a longer history of one market:
+
+```bash
+# Preview the merge without writing files
+node dist/cli.js merge ./data/btc-before.archive.json ./data/btc-after.archive.json
+
+# Write a new archive
+node dist/cli.js merge ./data/btc-before.archive.json ./data/btc-after.archive.json --out ./data/btc-merged.archive.json
+```
+
+The input archives must have the same kind, network, coin and candle interval. The merged file uses the same archive format, so the other archive commands, including `export` and `align`, can read it. The command reports the number of rows, resolved conflicts and remaining gaps.
+
+Identical overlapping rows are saved once. If a candle was open in one archive and closed in another, `merge` keeps the closed version. Candles that were open in every archive containing them are excluded unless you pass `--include-open`. With that option, the merged archive's `updatedAt` is set early enough to keep those candles marked as open, which can also mark later candles as open.
+
+If two closed candles or two funding rows differ at the same timestamp, the command stops and writes nothing. Use `--on-conflict latest` or `--on-conflict oldest` to choose the row from the archive with the latest or earliest `updatedAt`. When archive timestamps are equal, the later input wins for `latest` and the earlier input wins for `oldest`.
+
+`merge` never overwrites an input archive. To replace another existing output file, add `--overwrite`.
+
+Library callers can use `diffArchives()` and `mergeArchives()` with archives loaded by `readArchive()`.
+
 ## Programmatic usage
 
 Import the paginated fetchers and CSV formatters directly in your own TypeScript backtesting or research scripts:

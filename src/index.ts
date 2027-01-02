@@ -96,3 +96,4 @@ export { importArchivesToSqlite, listSqliteSeries, querySqlite, type SqliteImpor
 export { analyseSeasonality, seasonalityToCsv, type SeasonalityGroup, type SeasonalityOptions, type SeasonalityResult, type SeasonalityRow } from './seasonality.js';
 export { joinCandlesWithFunding, joinedFundingToCsv, type FundingJoinOptions, type FundingJoinResult, type FundingJoinRow } from './funding-join.js';
 export { createArchiveServer, type ArchiveServerOptions } from './serve.js';
+export { diffArchives, mergeArchives, type ArchiveRow, type MergeConflictPolicy, type ArchiveFieldChange, type ArchiveDiffChange, type ArchiveDiffResult, type MergeArchivesOptions, type MergeArchivesResult } from './merge.js';
